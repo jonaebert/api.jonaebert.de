@@ -1,0 +1,83 @@
+name: Release on production
+
+# Liest die Version aus app/main.py und legt bei jedem Push nach `production`
+# automatisch Tag + GitHub-Release (mit generierten Release Notes) an, falls
+# der Tag noch nicht existiert. Danach wird `latest` über den bestehenden
+# Workflow "Update latest branch on stable tag" nachgezogen (workflow_call),
+# weil ein mit GITHUB_TOKEN erstellter Tag ihn nicht über `push: tags` auslöst.
+# So gibt es nur eine Stelle, die `latest` setzt.
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/production'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      created: ${{ steps.tag.outputs.exists == 'false' }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read version from app/main.py
+        id: version
+        run: |
+          VERSION=$(sed -nE 's/^[[:space:]]*version="([^"]+)",?[[:space:]]*$/\1/p' app/main.py | head -n1)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Keine Version in app/main.py gefunden."
+            exit 1
+          fi
+          echo "Version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" =~ (-rc|-beta|-alpha) ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check whether tag already exists
+        id: tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "Tag $VERSION existiert bereits, kein neues Release."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create tag and release
+        if: steps.tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          args=(--target "$GITHUB_SHA" --title "$VERSION" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$VERSION" "${args[@]}"
+
+  update-latest:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    uses: ./.github/workflows/updatelatestbranch.yml
+    with:
+      tag: ${{ needs.release.outputs.version }}
