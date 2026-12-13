@@ -2,9 +2,10 @@ name: Release on production
 
 # Liest die Version aus app/main.py und legt bei jedem Push nach `production`
 # automatisch Tag + GitHub-Release (mit generierten Release Notes) an, falls
-# der Tag noch nicht existiert. Danach wird `latest` direkt nachgezogen, weil
-# ein mit GITHUB_TOKEN erstellter Tag den Workflow "Update latest branch on
-# stable tag" nicht auslöst.
+# der Tag noch nicht existiert. Danach wird `latest` über den bestehenden
+# Workflow "Update latest branch on stable tag" nachgezogen (workflow_call),
+# weil ein mit GITHUB_TOKEN erstellter Tag ihn nicht über `push: tags` auslöst.
+# So gibt es nur eine Stelle, die `latest` setzt.
 
 on:
   push:
@@ -23,6 +24,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/production'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      created: ${{ steps.tag.outputs.exists == 'false' }}
 
     steps:
       - name: Checkout repo
@@ -71,6 +75,9 @@ jobs:
           fi
           gh release create "$VERSION" "${args[@]}"
 
-      - name: Update latest branch to release commit
-        if: steps.tag.outputs.exists == 'false' && steps.version.outputs.prerelease == 'false'
-        run: git push origin "$GITHUB_SHA:refs/heads/latest" --force
+  update-latest:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    uses: ./.github/workflows/updatelatestbranch.yml
+    with:
+      tag: ${{ needs.release.outputs.version }}
