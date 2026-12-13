@@ -35,13 +35,22 @@ async def fetch_one_copyright(image_id: str, client: httpx.AsyncClient):
 
     copyright_json, _ = await _cms_get("/copyrights", params, client)
     copyright_info = copyright_json.get("data")
-    if not isinstance(copyright_info, list) or not copyright_info:
-        raise HTTPException(status_code=404, detail="Copyright not found")
+    if not isinstance(copyright_info, list):
+        raise HTTPException(
+            status_code=502, detail="CMS response missing data")
+
+    # Kein Copyright hinterlegt: 200 mit null statt 404, damit
+    # Bilder ohne Copyright nicht als 404 in CrowdSec auftauchen.
+    if not copyright_info:
+        return None
 
     return copyright_info[0]
 
 
-@router.get("/{image_id}", description="Get copyright for one image")
+@router.get(
+    "/{image_id}",
+    description="Get copyright for one image. Returns null if the image has no copyright.",
+)
 async def get_one_copyright_info(
     image_id: str,
     client: httpx.AsyncClient = Depends(get_cms_client)
