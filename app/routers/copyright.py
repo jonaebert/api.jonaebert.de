@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 import httpx
-from ..dependencies import get_cms_client, _cms_get
+from ..dependencies import get_cms_client, _cms_get_list
 
 router = APIRouter()
 
@@ -17,11 +17,7 @@ async def get_all_copyright_info(
         "pagination[pageSize]": limit,
     }
 
-    copyright_json, _ = await _cms_get("/copyrights", params, client)
-    copyright_info = copyright_json.get("data")
-    if not isinstance(copyright_info, list):
-        raise HTTPException(
-            status_code=502, detail="CMS response missing data")
+    copyright_info = await _cms_get_list("/copyrights", params, client)
 
     return copyright_info[:limit]
 
@@ -33,11 +29,7 @@ async def fetch_one_copyright(image_id: str, client: httpx.AsyncClient):
         "pagination[pageSize]": 1,
     }
 
-    copyright_json, _ = await _cms_get("/copyrights", params, client)
-    copyright_info = copyright_json.get("data")
-    if not isinstance(copyright_info, list):
-        raise HTTPException(
-            status_code=502, detail="CMS response missing data")
+    copyright_info = await _cms_get_list("/copyrights", params, client)
 
     # Kein Copyright hinterlegt: 200 mit null statt 404, damit
     # Bilder ohne Copyright nicht als 404 in CrowdSec auftauchen.

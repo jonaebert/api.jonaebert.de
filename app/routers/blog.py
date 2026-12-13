@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 import httpx
-from ..dependencies import get_cms_client, _cms_get
+from ..dependencies import get_cms_client, _cms_get_list, _cms_get_one
 
 router = APIRouter()
 
@@ -23,11 +23,7 @@ async def get_blog_posts(
     if categories:
         params["filters[categories][slug][$eq]"] = categories
 
-    blog_json, _ = await _cms_get("/articles", params, client)
-    blog_posts = blog_json.get("data")
-    if not isinstance(blog_posts, list):
-        raise HTTPException(
-            status_code=502, detail="CMS response missing data")
+    blog_posts = await _cms_get_list("/articles", params, client)
 
     return blog_posts[:limit]
 
@@ -47,9 +43,5 @@ async def get_one_blog_post(
         "sort": "createdAt:desc",
     }
 
-    blog_json, _ = await _cms_get(f"/articles/{post_id}", params, client)
-    blog_post = blog_json.get("data")
-    if not isinstance(blog_post, dict):
-        raise HTTPException(status_code=404, detail="Post not found")
-
-    return blog_post
+    return await _cms_get_one(
+        f"/articles/{post_id}", params, client, not_found="Post not found")

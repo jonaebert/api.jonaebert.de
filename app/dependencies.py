@@ -45,12 +45,51 @@ async def _cms_get(path: str, params: dict, client: httpx.AsyncClient) -> tuple[
             status_code=502, detail="Upstream CMS request failed") from e
 
     try:
-        return response.json(), response.status_code
+        payload = response.json()
     except ValueError as e:
         logger.exception(
             "CMS returned non-JSON response for %s", path, exc_info=e)
         raise HTTPException(
             status_code=502, detail="Upstream CMS invalid JSON") from e
+
+    if not isinstance(payload, dict):
+        logger.warning(
+            "CMS returned non-object JSON (%s) for %s",
+            type(payload).__name__, path)
+        raise HTTPException(
+            status_code=502, detail="Upstream CMS invalid response")
+
+    return payload, response.status_code
+
+
+async def _cms_get_list(path: str, params: dict, client: httpx.AsyncClient) -> list[dict]:
+    """Fetch a CMS collection and return its `data` list.
+
+    Raises 502 if `data` is not a list of objects.
+    """
+    payload, _ = await _cms_get(path, params, client)
+    data = payload.get("data")
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+        logger.warning("CMS response for %s has invalid data list", path)
+        raise HTTPException(
+            status_code=502, detail="CMS response missing data")
+    return data
+
+
+async def _cms_get_one(path: str, params: dict, client: httpx.AsyncClient, not_found: str) -> dict:
+    """Fetch a single CMS entry and return its `data` object.
+
+    Raises 404 with `not_found` if `data` is null, 502 if it is not an object.
+    """
+    payload, _ = await _cms_get(path, params, client)
+    data = payload.get("data")
+    if data is None:
+        raise HTTPException(status_code=404, detail=not_found)
+    if not isinstance(data, dict):
+        logger.warning("CMS response for %s has invalid data object", path)
+        raise HTTPException(
+            status_code=502, detail="CMS response missing data")
+    return data
 
 
 def parse_iso_dt(value: str) -> datetime:
