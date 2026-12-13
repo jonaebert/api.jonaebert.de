@@ -16,9 +16,9 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: release-production
-  cancel-in-progress: false
+# Bewusst keine concurrency-Gruppe: GitHub verwirft dort wartende Läufe, wenn
+# ein weiterer dazukommt. Jeder Lauf behandelt nur seine eigene Version, und
+# `gh release create` schlägt fehl, falls der Tag inzwischen existiert.
 
 jobs:
   release:
@@ -26,7 +26,9 @@ jobs:
     if: github.ref == 'refs/heads/production'
     outputs:
       version: ${{ steps.version.outputs.version }}
-      created: ${{ steps.tag.outputs.exists == 'false' }}
+      # true, wenn der Tag neu ist oder bereits auf diesen Commit zeigt
+      # (z. B. bei "Re-run all jobs" nach einem fehlgeschlagenen latest-Update).
+      update_latest: ${{ steps.tag.outputs.exists == 'false' || steps.tag.outputs.points_here == 'true' }}
 
     steps:
       - name: Checkout repo
@@ -55,11 +57,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+          git fetch --tags --force origin
+          if git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
             echo "Tag $VERSION existiert bereits, kein neues Release."
             echo "exists=true" >> "$GITHUB_OUTPUT"
+            if [ "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$GITHUB_SHA" ]; then
+              echo "points_here=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "points_here=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "points_here=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create tag and release
@@ -77,7 +86,7 @@ jobs:
 
   update-latest:
     needs: release
-    if: needs.release.outputs.created == 'true'
+    if: needs.release.outputs.update_latest == 'true'
     uses: ./.github/workflows/updatelatestbranch.yml
     with:
       tag: ${{ needs.release.outputs.version }}
