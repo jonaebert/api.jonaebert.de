@@ -9,7 +9,7 @@ from ..dependencies import (
     parse_iso_dt
 )
 from ..config import JE_WEB_BASE_URL
-from ics import Calendar, Event
+from icalendar import Calendar, Event
 from urllib.parse import urlparse
 
 router = APIRouter()
@@ -87,24 +87,27 @@ async def download_event_ics(
             status_code=422, detail="Invalid start/end date format") from e
 
     cal = Calendar()
+    cal.add("prodid", "-//api.jonaebert.de//Calendar//DE")
+    cal.add("version", "2.0")
     e = Event()
-    e.uid = uid
-    e.name = subject
-    e.begin = dt_start
-    e.end = dt_end
+    e.add("uid", uid)
+    e.add("dtstamp", datetime.now(timezone.utc))
+    e.add("summary", subject)
+    e.add("dtstart", dt_start.astimezone(timezone.utc))
+    e.add("dtend", dt_end.astimezone(timezone.utc))
     if description:
-        e.description = description
+        e.add("description", description)
     if location:
-        e.location = location
+        e.add("location", location)
 
     if state in {"confirmed", "tentative", "cancelled"}:
-        e.status = state.lower()
+        e.add("status", state.upper())
     if url:
-        e.url = url
+        e.add("url", url)
 
-    cal.events.add(e)
+    cal.add_component(e)
 
-    ics_text = cal.serialize()
+    ics_text = cal.to_ical().decode("utf-8")
 
     filename = f'{_safe_ics_filename(subject)}.ics'
     return Response(
