@@ -15,9 +15,8 @@ on:
         required: true
         type: string
 
-concurrency:
-  group: update-latest-branch
-  cancel-in-progress: false
+# Bewusst keine concurrency-Gruppe: GitHub verwirft dort wartende Läufe.
+# Gleichzeitige Updates schützt --force-with-lease beim Push auf `latest`.
 
 jobs:
   update-latest-branch:
@@ -51,4 +50,6 @@ jobs:
           TAG_NAME: ${{ steps.check_tag.outputs.tag }}
         run: |
           git fetch --tags --force origin
-          git push origin "refs/tags/$TAG_NAME^{commit}:refs/heads/latest" --force
+          CURRENT=$(git rev-parse -q --verify refs/remotes/origin/latest || true)
+          git push origin "refs/tags/$TAG_NAME^{commit}:refs/heads/latest" \
+            --force-with-lease="refs/heads/latest:${CURRENT}"
