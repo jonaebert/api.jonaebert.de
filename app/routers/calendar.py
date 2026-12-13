@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from ..dependencies import (
     get_cms_client,
-    _cms_get,
+    _cms_get_list,
+    _cms_get_one,
     _safe_ics_filename,
     parse_iso_dt
 )
@@ -30,11 +31,7 @@ async def get_calendar_events(
         "sort": "start:asc",
     }
 
-    calendar_json, _ = await _cms_get("/events", params, client)
-    calendar_events = calendar_json.get("data")
-    if not isinstance(calendar_events, list):
-        raise HTTPException(
-            status_code=502, detail="CMS response missing data")
+    calendar_events = await _cms_get_list("/events", params, client)
 
     return calendar_events[:limit]
 
@@ -44,12 +41,8 @@ async def fetch_one_calendar_event(event_id: str, client: httpx.AsyncClient):
         "populate[cover]": "true",
     }
 
-    calendar_json, _ = await _cms_get(f"/events/{event_id}", params, client)
-    calendar_event = calendar_json.get("data")
-    if not isinstance(calendar_event, dict):
-        raise HTTPException(status_code=404, detail="Event not found")
-
-    return calendar_event
+    return await _cms_get_one(
+        f"/events/{event_id}", params, client, not_found="Event not found")
 
 
 @router.get("/event/{event_id}", description="Fetch one calendar event from the CMS")

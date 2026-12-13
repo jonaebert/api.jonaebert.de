@@ -6,6 +6,17 @@ on:
   push:
     tags:
       - '*'  # alle Tags
+  # Wird von "Release on production" aufgerufen, weil ein mit GITHUB_TOKEN
+  # erstellter Tag diesen Workflow nicht über `push: tags` auslöst.
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag, auf den `latest` gesetzt wird
+        required: true
+        type: string
+
+# Bewusst keine concurrency-Gruppe: GitHub verwirft dort wartende Läufe.
+# Gleichzeitige Updates schützt --force-with-lease beim Push auf `latest`.
 
 jobs:
   update-latest-branch:
@@ -14,9 +25,11 @@ jobs:
     steps:
       - name: Check if tag is a prerelease
         id: check_tag
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
           echo "Tag: $TAG_NAME"
+          echo "tag=$TAG_NAME" >> $GITHUB_OUTPUT
           if [[ "$TAG_NAME" =~ (-rc|-beta|-alpha) ]]; then
             echo "This is a prerelease tag. Skipping."
             echo "prerelease=true" >> $GITHUB_OUTPUT
@@ -27,16 +40,16 @@ jobs:
 
       - name: Checkout repo
         if: steps.check_tag.outputs.prerelease == 'false'
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Checkout tag commit
-        if: steps.check_tag.outputs.prerelease == 'false'
-        run: git checkout ${{ github.ref }}
-
       - name: Update latest branch to tag commit
         if: steps.check_tag.outputs.prerelease == 'false'
+        env:
+          TAG_NAME: ${{ steps.check_tag.outputs.tag }}
         run: |
-          git branch -f latest
-          git push origin latest --force
+          git fetch --tags --force origin
+          CURRENT=$(git rev-parse -q --verify refs/remotes/origin/latest || true)
+          git push origin "refs/tags/$TAG_NAME^{commit}:refs/heads/latest" \
+            --force-with-lease="refs/heads/latest:${CURRENT}"
