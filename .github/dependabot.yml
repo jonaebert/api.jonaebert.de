@@ -12,4 +12,4 @@ updates:
       day: "saturday"
       time: "06:00"
       timezone: "Europe/Berlin"
-    target-branch: "preview"
+    target-branch: "production"
