@@ -1,11 +1,18 @@
 from fastapi import APIRouter, Depends, Query
 import httpx
 from ..dependencies import get_cms_client, _cms_get_list
+from ..models import Copyright, ErrorResponse
 
 router = APIRouter()
 
 
-@router.get("/", description="Get copyrights for images")
+@router.get(
+    "/",
+    description="Get copyrights for images",
+    response_model=list[Copyright],
+    response_model_exclude_unset=True,
+    responses={502: {"model": ErrorResponse}},
+)
 async def get_all_copyright_info(
     limit: int = Query(
         30, description="Number of copyrights to return", gt=0, le=100),
@@ -42,6 +49,9 @@ async def fetch_one_copyright(image_id: str, client: httpx.AsyncClient):
 @router.get(
     "/{image_id}",
     description="Get copyright for one image. Returns null if the image has no copyright.",
+    response_model=Copyright | None,
+    response_model_exclude_unset=True,
+    responses={502: {"model": ErrorResponse}},
 )
 async def get_one_copyright_info(
     image_id: str,
