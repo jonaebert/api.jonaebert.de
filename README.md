@@ -65,7 +65,7 @@ docker run --rm -p 8000:8000 \
 
 ## 🔄 Branches und Releases
 
-- Feature-PRs gehen nach `preview`, von dort wird nach `production` gemergt. Dependabot läuft samstags um 06:00 Uhr (Europe/Berlin).
+- PRs werden nach `production` gemergt. Dependabot läuft samstags um 06:00 Uhr (Europe/Berlin).
 - Die Version steht in [`app/main.py`](app/main.py) (Schema `JJ.MM.N`) und wird vor dem Merge nach `production` angehoben.
 - Bei jedem Push auf `production` legt [`release-on-production.yml`](.github/workflows/release-on-production.yml) Tag und GitHub-Release an (falls die Version neu ist; ist sie schon getaggt, wird sie automatisch erhöht) und zieht den Zweig `latest` nach.
 - [`docker-image.yml`](.github/workflows/docker-image.yml) baut dabei das Image und pusht es nach `ghcr.io/jonaebert/api.jonaebert.de` (Tags: Version und `latest`).
