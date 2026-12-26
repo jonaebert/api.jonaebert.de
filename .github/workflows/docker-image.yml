@@ -1,0 +1,93 @@
+name: Build and push Docker image
+
+# Baut das Production-Image und pusht es nach ghcr.io/<owner>/<repo>.
+# Wird nach jedem neuen Release von "Release on production" aufgerufen
+# (nur Production; PR-Previews bleiben bei Coolify/Git-Build).
+# Danach wird optional ein Coolify-Redeploy angestoßen.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release-Version (z. B. 26.12.5)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release-Version (z. B. 26.12.5), der Tag muss als Release existieren, der Code wird von diesem Tag gebaut
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Genau den Release-Stand bauen, nicht den beweglichen Branch `production`.
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ inputs.tag }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # `latest` nur für stabile Versionen und nur, wenn kein neueres stabiles
+      # Release existiert (verhindert, dass ein langsamer Lauf `latest` zurücksetzt).
+      # Die Prüfung läuft direkt vor dem Setzen des Tags.
+      - name: Promote latest
+        env:
+          TAG: ${{ inputs.tag }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          if [[ "$TAG" =~ (-rc|-beta|-alpha) ]]; then
+            echo "Prerelease $TAG, latest bleibt unverändert."
+            exit 0
+          fi
+          git fetch --tags --force origin
+          newest=$(git tag --list | grep -Ev -- '-(rc|beta|alpha)' | sort -V | tail -n1)
+          if [ "$newest" != "$TAG" ]; then
+            echo "Neueres Release $newest vorhanden, latest bleibt unverändert."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$TAG"
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Coolify redeploy
+        env:
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_TOKEN" ]; then
+            echo "COOLIFY_DEPLOY_URL/COOLIFY_TOKEN nicht gesetzt, kein Redeploy."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_DEPLOY_URL"

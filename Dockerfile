@@ -1,3 +1,6 @@
+# Production-Image für api.jonaebert.de (FastAPI). Enthält bewusst keine Variablenwerte.
+# Wird von GitHub Actions gebaut (.github/workflows/docker-image.yml) und von Coolify nur noch gepullt.
+
 FROM python:3.15
 
 WORKDIR /code

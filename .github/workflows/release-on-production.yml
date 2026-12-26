@@ -6,6 +6,13 @@ name: Release on production
 # Workflow "Update latest branch on stable tag" nachgezogen (workflow_call),
 # weil ein mit GITHUB_TOKEN erstellter Tag ihn nicht über `push: tags` auslöst.
 # So gibt es nur eine Stelle, die `latest` setzt.
+#
+# Auto-Bump: Zeigt der Tag zur Version in app/main.py bereits auf einen anderen
+# Commit (z. B. Dependabot-Merge ohne Versionsanhebung), hebt der Workflow die
+# Version selbst auf die nächste freie `YY.MM.N` an und committet das auf
+# `production`. Der Push erfolgt per Deploy Key (Secret RELEASE_DEPLOY_KEY, in
+# der Ruleset-Bypass-Liste), löst deshalb einen neuen Lauf aus, und dieser
+# released den Bump-Commit (Tag ist dort neu, also keine Schleife).
 
 on:
   push:
@@ -15,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 # Bewusst keine concurrency-Gruppe: GitHub verwirft dort wartende Läufe, wenn
 # ein weiterer dazukommt. Jeder Lauf behandelt nur seine eigene Version, und
@@ -35,6 +43,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # Deploy Key mit Bypass-Recht im production-Ruleset (nur für den Auto-Bump nötig).
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Read version from app/main.py
         id: version
@@ -71,6 +81,27 @@ jobs:
             echo "points_here=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Bump version automatically
+        id: bump
+        if: steps.tag.outputs.exists == 'true' && steps.tag.outputs.points_here == 'false'
+        run: |
+          git fetch origin production
+          if [ "$(git rev-parse origin/production)" != "$GITHUB_SHA" ]; then
+            echo "::error::production ist weitergezogen, ein neuerer Lauf übernimmt den Bump."
+            exit 1
+          fi
+          PREFIX=$(date -u +%y.%m)
+          LAST=$(git tag --list "$PREFIX.*" | sed "s/^$PREFIX\.//" | grep -E '^[0-9]+$' | sort -n | tail -1)
+          NEW="$PREFIX.$(( ${LAST:--1} + 1 ))"
+          echo "Bump auf $NEW"
+          sed -i -E "s/^([[:space:]]*version=\")[^\"]+(\",?)[[:space:]]*$/\1$NEW\2/" app/main.py
+          git diff --quiet app/main.py && { echo "::error::Version in app/main.py nicht ersetzt."; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "bump version to $NEW"
+          git push origin HEAD:production
+          echo "Bump-Commit gepusht, der dadurch ausgelöste Lauf erstellt das Release."
+
       - name: Create tag and release
         if: steps.tag.outputs.exists == 'false'
         env:
@@ -90,3 +121,11 @@ jobs:
     uses: ./.github/workflows/updatelatestbranch.yml
     with:
       tag: ${{ needs.release.outputs.version }}
+
+  docker-image:
+    needs: [release, update-latest]
+    if: needs.release.outputs.update_latest == 'true'
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      tag: ${{ needs.release.outputs.version }}
+    secrets: inherit
