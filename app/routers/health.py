@@ -4,11 +4,17 @@ import httpx
 import time
 from ..globals import APP_START_MONO, APP_START_TS
 from ..dependencies import get_cms_client, _cms_get
+from ..models import HealthResponse
 
 router = APIRouter()
 
 
-@router.get("/", description="Health check endpoint")
+@router.get(
+    "/",
+    description="Health check endpoint. Returns 503 with the same body if the CMS is unreachable.",
+    response_model=HealthResponse,
+    responses={503: {"model": HealthResponse}},
+)
 async def health_check(request: Request, client: httpx.AsyncClient = Depends(get_cms_client)):
     params = {
         "pagination[page]": 1,

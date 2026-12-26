@@ -9,13 +9,20 @@ from ..dependencies import (
     parse_iso_dt
 )
 from ..config import JE_WEB_BASE_URL
+from ..models import CalendarEvent, ErrorResponse
 from icalendar import Calendar, Event
 from urllib.parse import urlparse
 
 router = APIRouter()
 
 
-@router.get("/events/", description="Fetch calendar events from the CMS")
+@router.get(
+    "/events/",
+    description="Fetch calendar events from the CMS",
+    response_model=list[CalendarEvent],
+    response_model_exclude_unset=True,
+    responses={502: {"model": ErrorResponse}},
+)
 async def get_calendar_events(
     limit: int = 30,
     client: httpx.AsyncClient = Depends(get_cms_client)
@@ -45,7 +52,13 @@ async def fetch_one_calendar_event(event_id: str, client: httpx.AsyncClient):
         f"/events/{event_id}", params, client, not_found="Event not found")
 
 
-@router.get("/event/{event_id}", description="Fetch one calendar event from the CMS")
+@router.get(
+    "/event/{event_id}",
+    description="Fetch one calendar event from the CMS",
+    response_model=CalendarEvent,
+    response_model_exclude_unset=True,
+    responses={404: {"model": ErrorResponse}, 502: {"model": ErrorResponse}},
+)
 async def get_one_calendar_event(
     event_id: str,
     client: httpx.AsyncClient = Depends(get_cms_client)
@@ -53,7 +66,17 @@ async def get_one_calendar_event(
     return await fetch_one_calendar_event(event_id, client)
 
 
-@router.get("/event/{event_id}/ics", description="Create ICS file for an event")
+@router.get(
+    "/event/{event_id}/ics",
+    description="Create ICS file for an event",
+    response_class=Response,
+    responses={
+        200: {"content": {"text/calendar": {"schema": {"type": "string"}}}},
+        404: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+    },
+)
 async def download_event_ics(
     event_id: str,
     client: httpx.AsyncClient = Depends(get_cms_client)

@@ -1,11 +1,18 @@
 from fastapi import APIRouter, Depends, Query
 import httpx
 from ..dependencies import get_cms_client, _cms_get_list, _cms_get_one
+from ..models import BlogPost, ErrorResponse
 
 router = APIRouter()
 
 
-@router.get("/posts/", description="Fetch blog posts from the CMS")
+@router.get(
+    "/posts/",
+    description="Fetch blog posts from the CMS",
+    response_model=list[BlogPost],
+    response_model_exclude_unset=True,
+    responses={502: {"model": ErrorResponse}},
+)
 async def get_blog_posts(
     limit: int = Query(
         30, description="Number of posts to return", gt=0, le=100),
@@ -28,7 +35,13 @@ async def get_blog_posts(
     return blog_posts[:limit]
 
 
-@router.get("/post/{post_id}", description="Fetch one blog post from the CMS")
+@router.get(
+    "/post/{post_id}",
+    description="Fetch one blog post from the CMS",
+    response_model=BlogPost,
+    response_model_exclude_unset=True,
+    responses={404: {"model": ErrorResponse}, 502: {"model": ErrorResponse}},
+)
 async def get_one_blog_post(
     post_id: str,
     client: httpx.AsyncClient = Depends(get_cms_client)
