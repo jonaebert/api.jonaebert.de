@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Match
 import logging
 from contextlib import asynccontextmanager
 import httpx
@@ -49,7 +50,38 @@ app = FastAPI(
     summary="Jona Ebert's Personal Website API",
     lifespan=lifespan,
     root_path=JE_API_ROOT_PATH,
+    redirect_slashes=False,
 )
+
+
+
+class TrailingSlashMiddleware:
+    """Serve ``/x`` like ``/x/`` without a redirect.
+
+    Starlette's own redirect builds an absolute URL that loses the proxy
+    prefix (``/api``) and the scheme behind Traefik, so it ends up on the
+    frontend. Rewriting the path internally avoids the redirect entirely.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            path = scope["path"]
+            if path != "/" and not path.endswith("/"):
+                candidate = {**scope, "path": path + "/"}
+                routes = scope["app"].router.routes if "app" in scope else []
+                plain = {**scope}
+                if (
+                    not any(r.matches(plain)[0] == Match.FULL for r in routes)
+                    and any(r.matches(candidate)[0] == Match.FULL for r in routes)
+                ):
+                    scope = {**scope, "path": path + "/"}
+                    if scope.get("raw_path"):
+                        scope["raw_path"] = scope["raw_path"] + b"/"
+        await self.app(scope, receive, send)
+
 
 # CORS middleware
 origins = parse_cors_origins(JE_API_CORS_ORIGINS)
@@ -74,6 +106,7 @@ if JE_API_CORS_ORIGINS_REGEX is not None:
             f"(?:{r})" for r in origins_regexes)
 
 app.add_middleware(CORSMiddleware, **cors_args)
+app.add_middleware(TrailingSlashMiddleware)
 
 # Include routers
 app.include_router(blog.router, prefix="/blog", tags=["blog"])
