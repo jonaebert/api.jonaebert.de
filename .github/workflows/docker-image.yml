@@ -70,7 +70,7 @@ jobs:
             exit 0
           fi
           git fetch --tags --force origin
-          newest=$(git tag --list | grep -Ev -- '-(rc|beta|alpha)' | sort -V | tail -n1)
+          newest=$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
           if [ "$newest" != "$TAG" ]; then
             echo "Neueres Release $newest vorhanden, latest bleibt unverändert."
             exit 0
