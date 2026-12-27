@@ -4,6 +4,9 @@ Die Daten stammen unverändert aus dem Strapi-CMS. Die Modelle beschreiben
 nur die bekannten Felder: Alle sind optional und unbekannte Felder bleiben
 erhalten (`extra="allow"`). Zusammen mit `response_model_exclude_unset=True`
 an den Endpunkten bleibt die Antwort dadurch exakt die des CMS.
+
+Ausnahme ist `Author`: Dort kommen nur die aufgeführten Felder in die Antwort,
+damit persönliche Angaben wie die E-Mail-Adresse nicht öffentlich werden.
 """
 from typing import Any
 
@@ -53,10 +56,16 @@ class Copyright(CmsModel):
 
 
 class Author(CmsModel):
+    # Unbekannte Felder (z. B. `email`) verwerfen, nicht durchreichen
+    model_config = ConfigDict(extra="ignore")
+
     id: int | None = None
     documentId: str | None = None
     name: str | None = None
     avatar: Media | None = None
+    createdAt: str | None = None
+    updatedAt: str | None = None
+    publishedAt: str | None = None
 
 
 class BlogPost(CmsModel):
