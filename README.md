@@ -53,7 +53,7 @@ Die API läuft dann unter <http://localhost:8000>, die Dokumentation unter <http
 
 ## 🐳 Docker
 
-Das [`Dockerfile`](Dockerfile) baut ein Production-Image (`python:3.15`, läuft als unprivilegierter Benutzer auf Port 8000). Es enthält keine Konfigurationswerte, diese werden beim Start als Umgebungsvariablen übergeben:
+Das [`Dockerfile`](Dockerfile) baut ein Production-Image (`python:3.15-slim`, läuft als unprivilegierter Benutzer auf Port 8000). Es enthält keine Konfigurationswerte, diese werden beim Start als Umgebungsvariablen übergeben:
 
 ```bash
 docker build -t api.jonaebert.de .
